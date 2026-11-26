@@ -4,6 +4,20 @@ import { supabase, check } from './supabaseClient';
 // Registration has no countdown; a far-future close time keeps time checks working
 const FAR_FUTURE = '2099-12-31T23:59:59Z';
 
+// Draw method config; session fields only matter for number draw
+// session_prizes: [20, 20, 15] — prize count per session, saved as session_config
+function toDrawConfig({ draw_method, total_sessions, session_prizes }) {
+    if (draw_method === undefined) return {};
+    if (draw_method !== 'number_draw') return { draw_method: 'name_draw' };
+    const total = Math.max(1, Number(total_sessions) || 1);
+    const counts = Array.from({ length: total }, (_, i) => Math.max(1, Number(session_prizes?.[i]) || 1));
+    return {
+        draw_method,
+        total_sessions: total,
+        session_config: { session_prizes: counts },
+    };
+}
+
 const eventService = {
     async getAll() {
         return check(await supabase
@@ -17,17 +31,25 @@ const eventService = {
         return check(await supabase.from('events').select('*').eq('id', id).single());
     },
 
-    async create({ name, description, event_date }) {
+    async create({ name, description, event_date, ...drawConfig }) {
         return check(await supabase
             .from('events')
-            .insert([{ name, description: description || null, event_date: event_date || null, status: 'draft' }])
+            .insert([{
+                name,
+                description: description || null,
+                event_date: event_date || null,
+                status: 'draft',
+                // name_draw is the column default; omit it so name-draw creates don't depend on the migration
+                ...(drawConfig.draw_method === 'number_draw' ? toDrawConfig(drawConfig) : {}),
+            }])
             .select()
             .single());
     },
 
-    async update(id, { name, description, event_date, status }) {
+    async update(id, { name, description, event_date, status, ...drawConfig }) {
         const fields = Object.fromEntries(
-            Object.entries({ name, description, event_date, status }).filter(([, v]) => v !== undefined)
+            Object.entries({ name, description, event_date, status, ...toDrawConfig(drawConfig) })
+                .filter(([, v]) => v !== undefined)
         );
         return check(await supabase.from('events').update(fields).eq('id', id).select().single());
     },

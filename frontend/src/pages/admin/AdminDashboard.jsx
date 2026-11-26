@@ -5,6 +5,8 @@ import { useAuth } from '../../context/AuthContext';
 import eventService from '../../services/eventService';
 import participantService from '../../services/participantService';
 import prizeService from '../../services/prizeService';
+import numberDrawService from '../../services/numberDrawService';
+import { getSessionPrizeCounts } from '../../utils/numberDraw';
 import { supabase, check } from '../../services/supabaseClient';
 
 // Tabs
@@ -12,6 +14,8 @@ import EventsTab from './tabs/EventsTab';
 import PrizesTab from './tabs/PrizesTab';
 import ParticipantsTab from './tabs/ParticipantsTab';
 import RegistrationTab from './tabs/RegistrationTab';
+import LuckyNumbersTab from './tabs/LuckyNumbersTab';
+import DrawControlTab from './tabs/DrawControlTab';
 
 // Modals
 import CreateEventModal from './modals/CreateEventModal';
@@ -21,9 +25,13 @@ import AddVIPModal from './modals/AddVIPModal';
 const TABS = [
     { id: 'events', label: 'Events (Acara)' },
     { id: 'prizes', label: 'Prizes (Hadiah)' },
-    { id: 'participants', label: 'Participants (Peserta)' },
-    { id: 'registration', label: 'Registration (Pendaftaran)' },
+    { id: 'participants', label: 'Participants (Peserta)', nameDrawOnly: true },
+    { id: 'registration', label: 'Registration (Pendaftaran)', nameDrawOnly: true },
+    { id: 'lucky_numbers', label: 'Lucky Numbers (Nombor Bertuah)', numberDrawOnly: true },
+    { id: 'draw_control', label: '🎰 Draw Control', numberDrawOnly: true },
 ];
+
+const EMPTY_EVENT_FORM = { name: '', description: '', event_date: '', draw_method: 'name_draw', total_sessions: 3, session_prizes: [20, 20, 20], id: null };
 
 const EMPTY_PRIZE_FORM = { title: '', prize_order: '', winner_count: 1, selection_method: 'random', image_url: '', is_mystery: false, id: null };
 
@@ -51,7 +59,7 @@ const AdminDashboard = () => {
     const [showAddVIP, setShowAddVIP] = useState(false);
 
     // Form state
-    const [eventForm, setEventForm] = useState({ name: '', description: '', event_date: '' });
+    const [eventForm, setEventForm] = useState(EMPTY_EVENT_FORM);
     const [prizeForm, setPrizeForm] = useState(EMPTY_PRIZE_FORM);
     const [prizeModalParticipants, setPrizeModalParticipants] = useState([]);
     const [prizeModalParticipantsLoading, setPrizeModalParticipantsLoading] = useState(false);
@@ -64,6 +72,16 @@ const AdminDashboard = () => {
     useEffect(() => {
         if (selectedEvent) loadEventData(selectedEvent.id);
     }, [selectedEvent?.id]);
+
+    const isNumberDraw = selectedEvent?.draw_method === 'number_draw';
+    const isTabVisible = (tab) => isNumberDraw ? !tab.nameDrawOnly : !tab.numberDrawOnly;
+    const visibleTabs = TABS.filter(isTabVisible);
+
+    // Leave a tab that doesn't apply to the selected event's draw method
+    useEffect(() => {
+        const tab = TABS.find(t => t.id === activeTab);
+        if (tab && !isTabVisible(tab)) setActiveTab('events');
+    }, [isNumberDraw, activeTab]);
 
     // Countdown timer
     useEffect(() => {
@@ -130,20 +148,44 @@ const AdminDashboard = () => {
     };
 
     // ─── Event Handlers ──────────────────────────────────────────
-    const handleCreateEvent = async (e) => {
+    const handleSaveEvent = async (e) => {
         e.preventDefault();
         setActionLoading(true);
         try {
-            await eventService.create(eventForm);
-            showMessage('success', 'Acara dicipta / Event created');
+            const { id, ...fields } = eventForm;
+            if (id) {
+                await eventService.update(id, fields);
+                showMessage('success', 'Acara dikemaskini / Event updated');
+            } else {
+                await eventService.create(fields);
+                showMessage('success', 'Acara dicipta / Event created');
+            }
             setShowCreateEvent(false);
-            setEventForm({ name: '', description: '', event_date: '' });
+            setEventForm(EMPTY_EVENT_FORM);
             await loadEvents();
         } catch (err) {
-            showMessage('error', err.response?.data?.message || 'Gagal mencipta acara');
+            showMessage('error', err.message || 'Gagal menyimpan acara / Failed to save event');
         } finally {
             setActionLoading(false);
         }
+    };
+
+    const openCreateEvent = () => {
+        setEventForm(EMPTY_EVENT_FORM);
+        setShowCreateEvent(true);
+    };
+
+    const handleEditEvent = (event) => {
+        setEventForm({
+            id: event.id,
+            name: event.name || '',
+            description: event.description || '',
+            event_date: event.event_date ? String(event.event_date).slice(0, 10) : '',
+            draw_method: event.draw_method || 'name_draw',
+            total_sessions: event.total_sessions || 3,
+            session_prizes: getSessionPrizeCounts({ ...event, total_sessions: event.total_sessions || 3 }),
+        });
+        setShowCreateEvent(true);
     };
 
     // Open the prize modal (add or edit) and fetch fresh participants for the scripted pickers
@@ -162,15 +204,40 @@ const AdminDashboard = () => {
     };
 
     // scriptedWinners: [{ winner_index, participant_id }] — only filled slots, sent by AddPrizeModal
-    const handleSavePrize = async (e, scriptedWinners = []) => {
+    // Name draw: scriptedWinners = [{ winner_index, participant_id }]
+    // Number draw: mustWinNumber = scripted lucky number (or null)
+    const handleSavePrize = async (e, scriptedWinners = [], mustWinNumber = null) => {
         e.preventDefault();
         if (!selectedEvent) return;
         setActionLoading(true);
         try {
             const isEdit = !!prizeForm.id;
+            // session_number only applies to number draw; leave it out for name draw
+            const { session_number, ...baseForm } = prizeForm;
+            const payload = isNumberDraw ? { ...baseForm, session_number } : baseForm;
+            const numberScripted = isNumberDraw && prizeForm.selection_method === 'scripted';
+
+            // Check the scripted number before saving anything
+            if (numberScripted) {
+                await numberDrawService.validateMustWin(selectedEvent.id, mustWinNumber, prizeForm.id ?? null);
+            }
+
             const saved = isEdit
-                ? await prizeService.update(prizeForm.id, prizeForm)
-                : await prizeService.create(selectedEvent.id, prizeForm);
+                ? await prizeService.update(prizeForm.id, payload)
+                : await prizeService.create(selectedEvent.id, payload);
+
+            if (isNumberDraw) {
+                if (numberScripted) {
+                    await numberDrawService.setMustWin(selectedEvent.id, saved.id, mustWinNumber, saved.session_number);
+                } else if (isEdit) {
+                    await numberDrawService.clearMustWin(saved.id);
+                }
+                showMessage('success', isEdit ? 'Hadiah dikemaskini / Prize updated' : 'Hadiah ditambah / Prize added');
+                setShowAddPrize(false);
+                setPrizeForm(EMPTY_PRIZE_FORM);
+                await loadEventData(selectedEvent.id);
+                return;
+            }
 
             // draw_winner uses scripted_winners regardless of selection_method,
             // so always clear old rows on edit, then re-add only if scripted.
@@ -389,7 +456,7 @@ const AdminDashboard = () => {
                                 </option>
                             ))}
                         </select>
-                        <div className="mt-4 flex justify-end">
+                        {!isNumberDraw && <div className="mt-4 flex justify-end">
                             <button
                                 disabled={!selectedEvent}
                                 onClick={() => navigate(`/lobby/${selectedEvent.id}`)}
@@ -401,7 +468,7 @@ const AdminDashboard = () => {
                             >
                                 🎲 Mula Sesi Cabutan / Start Draw Session
                             </button>
-                        </div>
+                        </div>}
                     </div>
 
                     <div className="bg-gray-950 border border-gray-800 rounded-xl p-5 flex flex-col justify-center items-center">
@@ -412,7 +479,7 @@ const AdminDashboard = () => {
 
                 {/* Tabs */}
                 <div className="flex space-x-2 border-b border-gray-800 mb-6 overflow-x-auto">
-                    {TABS.map(tab => (
+                    {visibleTabs.map(tab => (
                         <button
                             key={tab.id}
                             onClick={() => setActiveTab(tab.id)}
@@ -438,7 +505,8 @@ const AdminDashboard = () => {
                                     events={events}
                                     selectedEvent={selectedEvent}
                                     onSelectEvent={setSelectedEvent}
-                                    onCreateEvent={() => setShowCreateEvent(true)}
+                                    onCreateEvent={openCreateEvent}
+                                    onEditEvent={handleEditEvent}
                                     onArchiveEvent={handleArchiveEvent}
                                 />
                             )}
@@ -474,6 +542,18 @@ const AdminDashboard = () => {
                                     actionLoading={actionLoading}
                                 />
                             )}
+                            {activeTab === 'draw_control' && isNumberDraw && (
+                                <DrawControlTab
+                                    selectedEvent={selectedEvent}
+                                    showMessage={showMessage}
+                                />
+                            )}
+                            {activeTab === 'lucky_numbers' && isNumberDraw && (
+                                <LuckyNumbersTab
+                                    selectedEvent={selectedEvent}
+                                    showMessage={showMessage}
+                                />
+                            )}
                         </>
                     )}
                 </div>
@@ -484,7 +564,7 @@ const AdminDashboard = () => {
                 <CreateEventModal
                     eventForm={eventForm}
                     setEventForm={setEventForm}
-                    onSubmit={handleCreateEvent}
+                    onSubmit={handleSaveEvent}
                     onClose={() => setShowCreateEvent(false)}
                     actionLoading={actionLoading}
                 />
@@ -498,6 +578,7 @@ const AdminDashboard = () => {
                     actionLoading={actionLoading}
                     participants={prizeModalParticipants}
                     participantsLoading={prizeModalParticipantsLoading}
+                    selectedEvent={selectedEvent}
                 />
             )}
             {showAddVIP && (

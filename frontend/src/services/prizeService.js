@@ -2,7 +2,7 @@
 import { supabase, check } from './supabaseClient';
 
 // Keep only real prize columns and convert form strings to numbers
-function toPrizeRow({ title, image_url, prize_order, selection_method, winner_count, is_mystery }) {
+function toPrizeRow({ title, image_url, prize_order, selection_method, winner_count, is_mystery, session_number }) {
     const row = {
         title,
         image_url: image_url || null,
@@ -10,6 +10,8 @@ function toPrizeRow({ title, image_url, prize_order, selection_method, winner_co
         prize_order: prize_order === '' || prize_order == null ? undefined : Number(prize_order),
         selection_method,
         winner_count: winner_count === '' || winner_count == null ? undefined : Number(winner_count),
+        // null clears it (name draw); undefined leaves it untouched
+        session_number: session_number === undefined ? undefined : (session_number === '' || session_number === null ? null : Number(session_number)),
     };
     return Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined));
 }

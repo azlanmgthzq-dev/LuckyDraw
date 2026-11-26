@@ -1,8 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
 import uploadService from '../../../services/uploadService';
 import prizeService from '../../../services/prizeService';
+import numberDrawService from '../../../services/numberDrawService';
 
-const AddPrizeModal = ({ prizeForm, setPrizeForm, onSubmit, onClose, actionLoading, participants = [], participantsLoading = false }) => {
+const AddPrizeModal = ({ prizeForm, setPrizeForm, onSubmit, onClose, actionLoading, participants = [], participantsLoading = false, selectedEvent = null }) => {
+    const isNumberDraw = selectedEvent?.draw_method === 'number_draw';
+    const totalSessions = Math.max(1, Number(selectedEvent?.total_sessions) || 1);
+
+    // New number-draw prize: default to session 1
+    useEffect(() => {
+        if (isNumberDraw && !prizeForm.id && !prizeForm.session_number) {
+            setPrizeForm(prev => ({ ...prev, session_number: 1 }));
+        }
+    }, [isNumberDraw, prizeForm.id]);
+
     const [imageUploading, setImageUploading] = useState(false);
     const [imagePreview, setImagePreview] = useState(prizeForm.image_url || null);
     const [uploadError, setUploadError] = useState('');
@@ -16,9 +27,25 @@ const AddPrizeModal = ({ prizeForm, setPrizeForm, onSubmit, onClose, actionLoadi
     const isScripted = prizeForm.selection_method === 'scripted';
     const slotCount = Number(prizeForm.winner_count) || 0;
 
-    // Edit mode: load the saved scripted winners for this prize
+    // Number draw: scripted lucky number for this prize ('' = none)
+    const [mustWinNumber, setMustWinNumber] = useState('');
+
+    // Edit mode (number draw): load the saved must_win lucky number
     useEffect(() => {
-        if (!prizeForm.id) return;
+        if (!prizeForm.id || !isNumberDraw) return;
+        let cancelled = false;
+        setScriptedLoading(true);
+        setScriptedError('');
+        numberDrawService.getMustWin(prizeForm.id)
+            .then(n => !cancelled && setMustWinNumber(n ?? ''))
+            .catch(() => !cancelled && setScriptedError('Gagal memuatkan nombor ditetapkan / Failed to load scripted number'))
+            .finally(() => !cancelled && setScriptedLoading(false));
+        return () => { cancelled = true; };
+    }, [prizeForm.id, isNumberDraw]);
+
+    // Edit mode (name draw): load the saved scripted winners for this prize
+    useEffect(() => {
+        if (!prizeForm.id || isNumberDraw) return;
         let cancelled = false;
         setScriptedLoading(true);
         setScriptedError('');
@@ -30,7 +57,7 @@ const AddPrizeModal = ({ prizeForm, setPrizeForm, onSubmit, onClose, actionLoadi
             .catch(() => !cancelled && setScriptedError('Gagal memuatkan pemenang ditetapkan / Failed to load scripted winners'))
             .finally(() => !cancelled && setScriptedLoading(false));
         return () => { cancelled = true; };
-    }, [prizeForm.id]);
+    }, [prizeForm.id, isNumberDraw]);
 
     // Winner count went down: drop slots past the end
     useEffect(() => {
@@ -52,6 +79,10 @@ const AddPrizeModal = ({ prizeForm, setPrizeForm, onSubmit, onClose, actionLoadi
     };
 
     const handleSubmit = (e) => {
+        if (isNumberDraw) {
+            onSubmit(e, [], isScripted ? Number(mustWinNumber) : null);
+            return;
+        }
         // Only send filled slots that fit within the current winner count
         const filled = isScripted
             ? scriptedWinners.filter(w => w.participant_id && w.winner_index <= slotCount)
@@ -145,6 +176,26 @@ const AddPrizeModal = ({ prizeForm, setPrizeForm, onSubmit, onClose, actionLoadi
                         </div>
                     </div>
 
+                    {/* Session (Number Draw only) */}
+                    {isNumberDraw && (
+                        <div>
+                            <label className="block text-sm font-medium text-gray-400 mb-1">
+                                Sesi / Session
+                            </label>
+                            <select
+                                required
+                                value={prizeForm.session_number ?? ''}
+                                onChange={e => setPrizeForm({ ...prizeForm, session_number: e.target.value ? Number(e.target.value) : '' })}
+                                className="w-full bg-gray-800 text-white border border-gray-700 rounded-lg px-3 py-2 focus:outline-none focus:border-yellow-500"
+                            >
+                                <option value="" disabled>-- Pilih Sesi / Select Session --</option>
+                                {Array.from({ length: totalSessions }, (_, i) => i + 1).map(n => (
+                                    <option key={n} value={n}>Sesi / Session {n}</option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+
                     {/* Selection Method */}
                     <div>
                         <label className="block text-sm font-medium text-gray-400 mb-1">
@@ -158,10 +209,42 @@ const AddPrizeModal = ({ prizeForm, setPrizeForm, onSubmit, onClose, actionLoadi
                             <option value="random">Random (Rawak)</option>
                             <option value="scripted">Scripted (Ditetapkan)</option>
                         </select>
+                        {isNumberDraw && !isScripted && (
+                            <p className="text-[11px] text-gray-500 mt-1">
+                                Nombor bertuah dipilih secara rawak semasa cabutan. / Lucky number picked randomly during the draw.
+                            </p>
+                        )}
                     </div>
 
-                    {/* Scripted Winners */}
-                    {isScripted && (
+                    {/* Scripted lucky number (Number Draw) */}
+                    {isNumberDraw && isScripted && (
+                        <div className="bg-purple-900/20 border border-purple-700/40 rounded-lg p-3 space-y-2">
+                            <label className="block text-sm font-medium text-purple-200">
+                                Lucky Number (Ditetapkan)
+                            </label>
+                            {scriptedLoading ? (
+                                <p className="text-xs text-gray-400">Memuatkan... / Loading...</p>
+                            ) : (
+                                <input
+                                    required
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={mustWinNumber}
+                                    onChange={e => setMustWinNumber(e.target.value === '' ? '' : parseInt(e.target.value) || '')}
+                                    placeholder="e.g. 42"
+                                    className="w-full bg-gray-800 text-white border border-gray-700 rounded-lg px-3 py-2 font-mono focus:outline-none focus:border-purple-500"
+                                />
+                            )}
+                            {scriptedError && <p className="text-xs text-red-400">⚠️ {scriptedError}</p>}
+                            <p className="text-[11px] text-gray-500">
+                                Nombor ini dijamin memenangi hadiah ini. / This lucky number is guaranteed to win this prize.
+                            </p>
+                        </div>
+                    )}
+
+                    {/* Scripted Winners (Name Draw) */}
+                    {isScripted && !isNumberDraw && (
                         <div className="bg-purple-900/20 border border-purple-700/40 rounded-lg p-3 space-y-3">
                             <div className="text-sm font-medium text-purple-200">
                                 Pemenang Ditetapkan / Scripted Winners

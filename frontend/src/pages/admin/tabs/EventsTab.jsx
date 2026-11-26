@@ -1,6 +1,7 @@
 import React from 'react';
+import { getSessionPrizeCounts } from '../../../utils/numberDraw';
 
-const EventsTab = ({ events, selectedEvent, onSelectEvent, onCreateEvent, onArchiveEvent }) => {
+const EventsTab = ({ events, selectedEvent, onSelectEvent, onCreateEvent, onEditEvent, onArchiveEvent }) => {
     return (
         <div>
             <div className="flex justify-between items-center mb-6">
@@ -37,6 +38,17 @@ const EventsTab = ({ events, selectedEvent, onSelectEvent, onCreateEvent, onArch
                                     <span className="bg-red-500/20 text-red-400 text-xs px-2 py-1 rounded-md whitespace-nowrap">CLOSED</span>
                                 )}
                             </div>
+                            <div className="mb-2">
+                                {event.draw_method === 'number_draw' ? (
+                                    <span className="bg-purple-500/20 text-purple-300 text-xs px-2 py-1 rounded-md">
+                                        🔢 Number Draw · {event.total_sessions} sesi ({getSessionPrizeCounts(event).join(' / ')} hadiah)
+                                    </span>
+                                ) : (
+                                    <span className="bg-blue-500/20 text-blue-300 text-xs px-2 py-1 rounded-md">
+                                        👤 Name Draw
+                                    </span>
+                                )}
+                            </div>
                             <p className="text-sm text-gray-400 mb-4 h-10 overflow-hidden line-clamp-2">
                                 {event.description || 'Tiada deskripsi / No description'}
                             </p>
@@ -44,15 +56,26 @@ const EventsTab = ({ events, selectedEvent, onSelectEvent, onCreateEvent, onArch
                                 <div className="text-xs text-gray-500">
                                     📅 {new Date(event.event_date).toLocaleDateString()}
                                 </div>
-                                <button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        onArchiveEvent(event.id);
-                                    }}
-                                    className="text-xs text-gray-500 hover:text-red-400 transition-colors"
-                                >
-                                    🗄️ Archive
-                                </button>
+                                <div className="flex items-center gap-3">
+                                    <button
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            onEditEvent(event);
+                                        }}
+                                        className="text-xs text-gray-500 hover:text-yellow-400 transition-colors"
+                                    >
+                                        ✏️ Edit
+                                    </button>
+                                    <button
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            onArchiveEvent(event.id);
+                                        }}
+                                        className="text-xs text-gray-500 hover:text-red-400 transition-colors"
+                                    >
+                                        🗄️ Archive
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     ))}

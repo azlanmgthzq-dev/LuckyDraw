@@ -240,7 +240,9 @@ const LobbyScreen = () => {
                     <div className="px-6 pt-4 pb-3 shrink-0">
                         <div className="flex items-center justify-between">
                             <h2 className="font-oswald font-semibold text-sm uppercase tracking-[0.3em] text-west-gold">
-                                ✦ BOUNTY HUNTERS READY ! ✦
+                                {eventData?.draw_method === 'number_draw'
+                                    ? '✦ AWAIT YOUR LUCKY NUMBER ✦'
+                                    : '✦ BOUNTY HUNTERS READY ! ✦'}
                             </h2>
                             {loading && <span className="font-oswald text-xs uppercase tracking-widest text-west-muted animate-pulse">Memuatkan...</span>}
                         </div>

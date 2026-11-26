@@ -4,6 +4,7 @@ import LoginPage from './pages/LoginPage';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import LobbyScreen from './pages/LobbyScreen';
 import DrawScreen from './pages/DrawScreen';
+import NumberDrawScreen from './pages/NumberDrawScreen';
 import SummaryScreen from './pages/SummaryScreen';
 import ParticipantPortal from './pages/participant/ParticipantPortal';
 import ParticipantRegister from './pages/participant/ParticipantRegister';
@@ -46,6 +47,11 @@ function AppRoutes() {
       {/* Admin — draw screen */}
       <Route path="/draw/:eventId" element={
         <ProtectedRoute><DrawScreen /></ProtectedRoute>
+      } />
+
+      {/* Admin — number draw screen (one session at a time) */}
+      <Route path="/number-draw/:eventId/:session" element={
+        <ProtectedRoute><NumberDrawScreen /></ProtectedRoute>
       } />
 
       {/* Admin — results summary after the draw */}
