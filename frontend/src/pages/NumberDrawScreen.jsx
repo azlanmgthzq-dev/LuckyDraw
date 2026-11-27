@@ -9,7 +9,7 @@ import { getSessionPrizeCount } from '../utils/numberDraw';
 // ── Timing ──────────────────────────────────────────────────────
 const SPIN_MS = 80;                // slot number change while spinning
 const MIN_SPIN_MS = 2000;         // all slots spin at least this long before the first lands
-const REVEAL_WINDOW_MS = 2000;     // first → last slot landing, spread evenly (ends at 4s)
+const REVEAL_WINDOW_MS = 4000;     // first → last slot landing, spread evenly (ends at 4s)
 const REALTIME_DEBOUNCE_MS = 400;  // the draw inserts rows one by one; wait for the batch
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -125,6 +125,7 @@ const NumberDrawScreen = () => {
         const audio = drumrollRef.current;
         audio.currentTime = 0;
         audio.play().catch(() => {}); // missing file / blocked autoplay: draw continues silently
+        audio.playbackRate = 0.80;
     };
 
     const totalSessions = Number(eventData?.total_sessions) || 1;
