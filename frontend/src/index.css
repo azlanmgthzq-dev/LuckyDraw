@@ -39,6 +39,22 @@
     100% { transform: translateY(0) scale(1); }
   }
 
+  /* Number Draw: landed winner slot glows in and out */
+  --animate-winner-pulse: winnerPulse 1.2s ease-in-out infinite;
+
+  @keyframes winnerPulse {
+    0%, 100% { box-shadow: 0 0 20px #f59e0b, 0 0 40px #f59e0b; }
+    50% { box-shadow: 0 0 5px #f59e0b; }
+  }
+
+  /* Number Draw: final-session eligible pool chips glow in and out */
+  --animate-eligible-pulse: eligiblePulse 1.5s ease-in-out infinite;
+
+  @keyframes eligiblePulse {
+    0%, 100% { box-shadow: 0 0 15px #10b981, 0 0 30px #10b981; }
+    50% { box-shadow: 0 0 4px #10b981; }
+  }
+
   @keyframes popIn {
     from { opacity: 0; transform: scale(0.6); }
     to { opacity: 1; transform: scale(1); }

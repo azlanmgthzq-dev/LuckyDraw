@@ -8,11 +8,13 @@ import { getSessionPrizeCount } from '../utils/numberDraw';
 
 // ── Timing ──────────────────────────────────────────────────────
 const SPIN_MS = 80;                // slot number change while spinning
-const MIN_SPIN_MS = 2000;          // all slots spin at least this long before the first lands
-const LAND_STAGGER_MS = 500;       // between slots landing
+const MIN_SPIN_MS = 2000;         // all slots spin at least this long before the first lands
+const REVEAL_WINDOW_MS = 2000;     // first → last slot landing, spread evenly (ends at 4s)
 const REALTIME_DEBOUNCE_MS = 400;  // the draw inserts rows one by one; wait for the batch
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+const DRUMROLL_SRC = '/sounds/drumroll.mp3';
 
 const prefersReducedMotion = () =>
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -42,7 +44,7 @@ const SpinSlot = ({ state, number, spinValue }) => {
     const base = 'w-28 md:w-36 h-full max-h-12 min-h-0 rounded-lg flex items-center justify-center font-rye tabular-nums';
     if (state === 'landed') {
         return (
-            <div className={`${base} border-2 border-amber-400 bg-amber-500/10 shadow-[0_0_22px_rgba(251,191,36,0.55)]`}>
+            <div className={`${base} border-2 border-amber-400 bg-amber-500/10 shadow-[0_0_22px_rgba(251,191,36,0.55)] animate-winner-pulse motion-reduce:animate-none`}>
                 <span key={number} className="text-lg md:text-2xl text-amber-300 drop-shadow-[0_0_10px_rgba(251,191,36,0.6)] animate-number-land">
                     #{number} <span className="text-sm md:text-base">✨</span>
                 </span>
@@ -75,7 +77,7 @@ const CHIP_STYLES = {
     available: 'bg-gray-800 border border-gray-600 text-gray-200',
     winner: 'bg-amber-500/20 border-2 border-amber-400 text-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.6)] scale-110',
     eliminated: 'bg-gray-900 border border-gray-700 text-gray-500 opacity-20',
-    eligible: 'bg-gray-800 border-2 border-green-500 text-green-200 shadow-[0_0_10px_rgba(34,197,94,0.5)]',
+    eligible: 'bg-gray-800 border-2 border-green-500 text-green-200 shadow-[0_0_10px_rgba(34,197,94,0.5)] animate-eligible-pulse motion-reduce:animate-none',
 };
 
 const PoolChip = ({ number, state }) => (
@@ -107,7 +109,23 @@ const NumberDrawScreen = () => {
     const landedRef = useRef(landed);
     landedRef.current = landed;
     const timersRef = useRef([]);
+    const drumrollRef = useRef(null);   // HTMLAudioElement for drumroll.mp3
     const reducedMotion = prefersReducedMotion();
+
+    const stopDrumRoll = () => {
+        const audio = drumrollRef.current;
+        if (!audio) return;
+        audio.pause();
+        audio.currentTime = 0;
+    };
+
+    // Plays from the start; no loop, so it stops by itself if it ends early
+    const startDrumRoll = () => {
+        if (!drumrollRef.current) drumrollRef.current = new Audio(DRUMROLL_SRC);
+        const audio = drumrollRef.current;
+        audio.currentTime = 0;
+        audio.play().catch(() => {}); // missing file / blocked autoplay: draw continues silently
+    };
 
     const totalSessions = Number(eventData?.total_sessions) || 1;
     const isFinal = !!eventData && session >= totalSessions;
@@ -154,7 +172,16 @@ const NumberDrawScreen = () => {
         return () => { cancelled = true; };
     }, [eventId, session]);
 
-    useEffect(() => () => { clearTimers(); confetti.reset(); }, []);
+    useEffect(() => () => {
+        clearTimers();
+        confetti.reset();
+        stopDrumRoll();
+        if (drumrollRef.current) {
+            drumrollRef.current.removeAttribute('src');
+            drumrollRef.current.load();
+            drumrollRef.current = null;
+        }
+    }, []);
 
     // ── Spin ticker ──
     const spinning = phase === 'spinning' || phase === 'revealing';
@@ -169,15 +196,17 @@ const NumberDrawScreen = () => {
         clearTimers();
         if (prizeIds.length === 0) { setPhase('done'); return; }
         setPhase('revealing');
+        // Stagger scales with prize count so the last slot always lands REVEAL_WINDOW_MS after the first
+        const stagger = prizeIds.length > 1 ? REVEAL_WINDOW_MS / (prizeIds.length - 1) : 0;
         prizeIds.forEach((id, i) => {
             timersRef.current.push(setTimeout(() => {
                 setLanded(prev => new Set(prev).add(id));
-            }, i * LAND_STAGGER_MS));
+            }, i * stagger));
         });
         timersRef.current.push(setTimeout(() => {
             setPhase('done');
             fireConfetti();
-        }, (prizeIds.length - 1) * LAND_STAGGER_MS + 600));
+        }, (prizeIds.length - 1) * stagger + 600));
     }, []);
 
     // This session's results whose slot hasn't landed, in prize order
@@ -195,6 +224,7 @@ const NumberDrawScreen = () => {
         try {
             res = await getResults();
         } catch (err) {
+            stopDrumRoll();
             setPhase('idle');
             setErrorMsg(`Draw failed: ${err.message}`);
             return;
@@ -203,6 +233,7 @@ const NumberDrawScreen = () => {
         setResults(res);
         const ids = unlandedPrizeIds(res);
         if (ids.length === 0) {
+            stopDrumRoll();
             setPhase('idle');
             setErrorMsg('No numbers were drawn — check that lucky numbers are registered and prizes are assigned to this session.');
             return;
@@ -210,7 +241,12 @@ const NumberDrawScreen = () => {
         landSlots(ids);
     }, [unlandedPrizeIds, landSlots]);
 
-    const handleDraw = () => runDraw(async () => {
+    const handleDraw = () => {
+        startDrumRoll(); // inside the click so the browser allows playback
+        return runDrawRequest();
+    };
+
+    const runDrawRequest = () => runDraw(async () => {
         await numberDrawService.drawSession(eventId, session);
         return numberDrawService.getAllResults(eventId);
     });
