@@ -16,6 +16,58 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 const DRUMROLL_SRC = '/sounds/drumroll.mp3';
 
+// ── Text size (presenter control) ───────────────────────────────
+const TEXT_SCALE_KEY = 'numberDraw.textScale';
+const TEXT_SCALE_MIN = 80;
+const TEXT_SCALE_MAX = 150;
+const TEXT_SCALE_DEFAULT = 100;
+
+const readTextScale = () => {
+    const v = Number(typeof window !== 'undefined' && window.localStorage.getItem(TEXT_SCALE_KEY));
+    return v >= TEXT_SCALE_MIN && v <= TEXT_SCALE_MAX ? v : TEXT_SCALE_DEFAULT;
+};
+
+// Sized in px so the control itself doesn't scale with the rem-based content.
+const TextSizeControl = ({ value, onChange }) => {
+    const [open, setOpen] = useState(false);
+    return (
+        <div className="fixed z-50 flex flex-col items-end" style={{ top: 12, right: 12, gap: 8 }}>
+            <button
+                type="button"
+                onClick={() => setOpen(o => !o)}
+                aria-label="Display settings"
+                aria-expanded={open}
+                className={`rounded-full bg-black/40 border border-white/10 transition-opacity hover:opacity-100 ${open ? 'opacity-100' : 'opacity-30'}`}
+                style={{ width: 32, height: 32, fontSize: 16, lineHeight: '30px' }}
+            >
+                ⚙️
+            </button>
+            {open && (
+                <div
+                    className="rounded-lg bg-gray-950/85 border border-amber-500/30 text-west-cream font-oswald shadow-lg"
+                    style={{ padding: '10px 12px', width: 200, fontSize: 12 }}
+                >
+                    <div className="flex justify-between uppercase tracking-widest text-west-muted" style={{ marginBottom: 6 }}>
+                        <span>Text Size</span>
+                        <span className="text-amber-300">{value}%</span>
+                    </div>
+                    <input
+                        type="range"
+                        min={TEXT_SCALE_MIN}
+                        max={TEXT_SCALE_MAX}
+                        step={5}
+                        value={value}
+                        onChange={e => onChange(Number(e.target.value))}
+                        onDoubleClick={() => onChange(TEXT_SCALE_DEFAULT)}
+                        className="w-full accent-amber-400 cursor-pointer"
+                        title="Double-click to reset"
+                    />
+                </div>
+            )}
+        </div>
+    );
+};
+
 const prefersReducedMotion = () =>
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -103,6 +155,15 @@ const NumberDrawScreen = () => {
     const [landed, setLanded] = useState(() => new Set()); // prize ids whose slot has landed
     const [tick, setTick] = useState(0);
     const [exporting, setExporting] = useState(false);
+    const [textScale, setTextScale] = useState(readTextScale);
+
+    // Tailwind sizes are rem-based, so scale the root font size while this screen is mounted.
+    useEffect(() => {
+        const root = document.documentElement;
+        root.style.fontSize = `${textScale}%`;
+        localStorage.setItem(TEXT_SCALE_KEY, String(textScale));
+    }, [textScale]);
+    useEffect(() => () => { document.documentElement.style.fontSize = ''; }, []);
 
     const phaseRef = useRef(phase);
     phaseRef.current = phase;
@@ -322,6 +383,8 @@ const NumberDrawScreen = () => {
             }}
         >
             <div className="absolute inset-0 bg-black/60 z-0 pointer-events-none" />
+
+            <TextSizeControl value={textScale} onChange={setTextScale} />
 
             {/* Title */}
             <header className="relative z-10 shrink-0 px-4 md:px-8 pt-5 pb-3 text-center">
