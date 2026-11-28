@@ -14,8 +14,10 @@ export function getSessionPrizeCounts(event) {
     }
     const configured = config?.session_prizes;
     return Array.from({ length: total }, (_, i) => {
-        const n = Number(Array.isArray(configured) ? configured[i] : undefined);
-        return n > 0 ? n : fallback;
+        // 0 is a real value (a session with no prizes yet, set by syncSessionConfig)
+        const raw = Array.isArray(configured) ? configured[i] : undefined;
+        const n = Number(raw);
+        return raw != null && raw !== '' && n >= 0 ? n : fallback;
     });
 }
 

@@ -54,6 +54,36 @@ const eventService = {
         return check(await supabase.from('events').update(fields).eq('id', id).select().single());
     },
 
+    // Number draw: set session_config.session_prizes to the prize count of each session,
+    // growing total_sessions if a prize sits in a higher session (it never shrinks).
+    // Returns the event row (unchanged event if nothing differs).
+    async syncSessionConfig(event, prizes) {
+        if (event?.draw_method !== 'number_draw') return event;
+        const counts = new Map();
+        for (const p of prizes) {
+            const s = Number(p.session_number);
+            if (s > 0) counts.set(s, (counts.get(s) || 0) + 1);
+        }
+        const total = Math.max(1, Number(event.total_sessions) || 1, ...counts.keys());
+        const session_prizes = Array.from({ length: total }, (_, i) => counts.get(i + 1) || 0);
+
+        let config = event.session_config;
+        if (typeof config === 'string') {
+            try { config = JSON.parse(config); } catch { config = null; }
+        }
+        config = config && typeof config === 'object' ? config : {};
+        if (total === Number(event.total_sessions)
+            && JSON.stringify(config.session_prizes) === JSON.stringify(session_prizes)) {
+            return event;
+        }
+        return check(await supabase
+            .from('events')
+            .update({ total_sessions: total, session_config: { ...config, session_prizes } })
+            .eq('id', event.id)
+            .select()
+            .single());
+    },
+
     async openRegistration(id) {
         return check(await supabase
             .from('events')

@@ -3,9 +3,15 @@ import uploadService from '../../../services/uploadService';
 import prizeService from '../../../services/prizeService';
 import numberDrawService from '../../../services/numberDrawService';
 
-const AddPrizeModal = ({ prizeForm, setPrizeForm, onSubmit, onClose, actionLoading, participants = [], participantsLoading = false, selectedEvent = null }) => {
+const AddPrizeModal = ({ prizeForm, setPrizeForm, onSubmit, onClose, actionLoading, participants = [], participantsLoading = false, selectedEvent = null, prizes = [] }) => {
     const isNumberDraw = selectedEvent?.draw_method === 'number_draw';
-    const totalSessions = Math.max(1, Number(selectedEvent?.total_sessions) || 1);
+    const totalSessions = Math.max(
+        1,
+        Number(selectedEvent?.total_sessions) || 1,
+        ...prizes.map(p => Number(p.session_number) || 0),
+    );
+    // Prizes already in each session, not counting the one being edited
+    const sessionCount = (s) => prizes.filter(p => Number(p.session_number) === s && p.id !== prizeForm.id).length;
 
     // New number-draw prize: default to session 1
     useEffect(() => {
@@ -159,6 +165,7 @@ const AddPrizeModal = ({ prizeForm, setPrizeForm, onSubmit, onClose, actionLoadi
                                 min="1"
                                 className="w-full bg-gray-800 text-white border border-gray-700 rounded-lg px-3 py-2 focus:outline-none focus:border-yellow-500"
                             />
+                            <p className="text-[11px] text-gray-500 mt-1">Boleh diseret dalam senarai / Drag in the list to change</p>
                         </div>
                         <div>
                             <label className="block text-sm font-medium text-gray-400 mb-1">
@@ -190,9 +197,13 @@ const AddPrizeModal = ({ prizeForm, setPrizeForm, onSubmit, onClose, actionLoadi
                             >
                                 <option value="" disabled>-- Pilih Sesi / Select Session --</option>
                                 {Array.from({ length: totalSessions }, (_, i) => i + 1).map(n => (
-                                    <option key={n} value={n}>Sesi / Session {n}</option>
+                                    <option key={n} value={n}>Sesi / Session {n} — {sessionCount(n)} hadiah</option>
                                 ))}
+                                <option value={totalSessions + 1}>+ Sesi baharu / New session ({totalSessions + 1})</option>
                             </select>
+                            <p className="text-[11px] text-gray-500 mt-1">
+                                Bilangan hadiah setiap sesi dikemaskini secara automatik. / Prize count per session updates automatically.
+                            </p>
                         </div>
                     )}
 

@@ -41,6 +41,19 @@ const prizeService = {
         check(await supabase.from('prizes').delete().eq('id', id));
     },
 
+    // Only session_number (update() would null image_url on a partial payload)
+    async setSession(id, session) {
+        return check(await supabase.from('prizes').update({ session_number: session }).eq('id', id).select().single());
+    },
+
+    // changes: [{ id, prize_order }] — only the rows whose order actually changed
+    async reorder(changes) {
+        const responses = await Promise.all(changes.map(({ id, prize_order }) =>
+            supabase.from('prizes').update({ prize_order }).eq('id', id)
+        ));
+        responses.forEach(check);
+    },
+
     // winnerIndex is 1-based (slot #1 = first winner drawn)
     async setScriptedWinner(prizeId, participantId, winnerIndex) {
         return check(await supabase

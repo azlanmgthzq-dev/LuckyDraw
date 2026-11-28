@@ -105,6 +105,19 @@ const numberDrawService = {
         }]));
     },
 
+    // Keep a prize's must_win row in step when the prize moves to another session
+    async moveMustWinSession(prizeId, session) {
+        check(await supabase.from('number_draw_scripted')
+            .update({ session_number: session })
+            .eq('prize_id', prizeId)
+            .eq('rule', 'must_win'));
+    },
+
+    async hasResult(prizeId) {
+        const rows = check(await supabase.from('number_draw_results').select('id').eq('prize_id', prizeId).limit(1));
+        return rows.length > 0;
+    },
+
     async clearMustWin(prizeId) {
         check(await supabase.from('number_draw_scripted').delete().eq('prize_id', prizeId).eq('rule', 'must_win'));
     },

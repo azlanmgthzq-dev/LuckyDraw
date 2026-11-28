@@ -235,7 +235,7 @@ const AdminDashboard = () => {
                 showMessage('success', isEdit ? 'Hadiah dikemaskini / Prize updated' : 'Hadiah ditambah / Prize added');
                 setShowAddPrize(false);
                 setPrizeForm(EMPTY_PRIZE_FORM);
-                await loadEventData(selectedEvent.id);
+                await refreshPrizes();
                 return;
             }
 
@@ -253,7 +253,7 @@ const AdminDashboard = () => {
             showMessage('success', isEdit ? 'Hadiah dikemaskini / Prize updated' : 'Hadiah ditambah / Prize added');
             setShowAddPrize(false);
             setPrizeForm(EMPTY_PRIZE_FORM);
-            await loadEventData(selectedEvent.id);
+            await refreshPrizes();
         } catch (err) {
             showMessage('error', err.message || 'Gagal menyimpan hadiah');
         } finally {
@@ -266,11 +266,64 @@ const AdminDashboard = () => {
         try {
             await prizeService.delete(id);
             showMessage('success', 'Hadiah dipadam / Prize deleted');
-            await loadEventData(selectedEvent.id);
+            await refreshPrizes();
         } catch {
             showMessage('error', 'Gagal memadam hadiah / Failed to delete prize');
         }
     };
+
+    // Reload prizes and, for number draw, recount session_config from session_number
+    const refreshPrizes = async () => {
+        const fresh = await prizeService.getAll(selectedEvent.id);
+        setPrizes(fresh);
+        if (!isNumberDraw) return;
+        const updated = await eventService.syncSessionConfig(selectedEvent, fresh);
+        if (updated !== selectedEvent) {
+            setSelectedEvent(updated);
+            setEvents(evs => evs.map(ev => (ev.id === updated.id ? updated : ev)));
+        }
+    };
+
+    // orderedIds: every prize id in the new order; prize_order becomes 1..N
+    const handleReorderPrizes = async (orderedIds) => {
+        const byId = new Map(prizes.map(p => [p.id, p]));
+        const next = orderedIds.map((id, i) => ({ ...byId.get(id), prize_order: i + 1 }));
+        const changes = next
+            .filter(p => byId.get(p.id).prize_order !== p.prize_order)
+            .map(({ id, prize_order }) => ({ id, prize_order }));
+        if (changes.length === 0) return;
+        setPrizes(next); // optimistic
+        try {
+            await prizeService.reorder(changes);
+        } catch {
+            showMessage('error', 'Gagal menyusun semula hadiah / Failed to reorder prizes');
+            await refreshPrizes();
+        }
+    };
+
+    const handleChangePrizeSession = async (prize, session) => {
+        if (!session || Number(prize.session_number) === session) return;
+        try {
+            if (await numberDrawService.hasResult(prize.id)) {
+                showMessage('error', 'Hadiah ini sudah dicabut / This prize has already been drawn');
+                return;
+            }
+            await prizeService.setSession(prize.id, session);
+            if (prize.selection_method === 'scripted') {
+                await numberDrawService.moveMustWinSession(prize.id, session);
+            }
+            await refreshPrizes();
+            showMessage('success', `"${prize.title}" → Sesi ${session}`);
+        } catch (err) {
+            showMessage('error', err.message || 'Gagal menukar sesi / Failed to change session');
+            await refreshPrizes().catch(() => {});
+        }
+    };
+
+    const openNewPrize = () => openPrizeModal({
+        ...EMPTY_PRIZE_FORM,
+        prize_order: Math.max(0, ...prizes.map(p => Number(p.prize_order) || 0)) + 1,
+    });
 
     const handleEditPrize = (prize) => openPrizeModal({ ...prize });
 
@@ -514,9 +567,11 @@ const AdminDashboard = () => {
                                 <PrizesTab
                                     selectedEvent={selectedEvent}
                                     prizes={prizes}
-                                    onAddPrize={() => openPrizeModal(EMPTY_PRIZE_FORM)}
+                                    onAddPrize={openNewPrize}
                                     onEditPrize={handleEditPrize}
                                     onDeletePrize={handleDeletePrize}
+                                    onReorderPrizes={handleReorderPrizes}
+                                    onChangePrizeSession={handleChangePrizeSession}
                                 />
                             )}
                             {activeTab === 'participants' && (
@@ -577,6 +632,7 @@ const AdminDashboard = () => {
                     onClose={() => setShowAddPrize(false)}
                     actionLoading={actionLoading}
                     participants={prizeModalParticipants}
+                    prizes={prizes}
                     participantsLoading={prizeModalParticipantsLoading}
                     selectedEvent={selectedEvent}
                 />
